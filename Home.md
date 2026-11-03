@@ -136,3 +136,15 @@ Para verificar la fidelidad del gemelo digital y la robustez del enlace de datos
 # Conclusión
 
 La integración entre la lógica en tiempo real de CODESYS y la capa cloud en Ubidots a través del nodo Arduino UNO R4 WiFi valida la factibilidad de desplegar gemelos digitales industriales mediante protocolos abiertos (MQTT y Modbus TCP) de bajo costo. Este esquema garantiza una observabilidad continua y un telemando bidireccional seguro, cumpliendo satisfactoriamente con los requisitos de la arquitectura propuesta.
+
+
+# 📚 Referencias Bibliográficas
+
+1. **IEC (International Electrotechnical Commission).** (2013). *IEC 61131-3: Programmable Controllers – Part 3: Programming Languages*. Geneva, Switzerland.
+
+2. **Modbus Organization.** (2006). *MODBUS Application Protocol Specification V1.1b3 & MODBUS Messaging on TCP/IP Implementation Guide V1.0b*. Modbus-IDA.
+
+3. **OASIS Standard.** (2014). *MQTT Version 3.1.1*. OASIS Standard.  
+   Disponible en: [https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html).
+
+4. **Grieves, M., & Vickers, J.** (2017). *Digital Twin: Mitigating Unpredictable, Undesirable Emergent Behavior in Complex Systems*. En J. Kahlen, S. Flumerfelt y A. Alves (Eds.), *Transdisciplinary Perspectives on Complex Systems*. Springer, Cham.

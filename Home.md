@@ -39,16 +39,79 @@ El flujo de datos se diseñó bajo una topología desacoplada en tres capas func
  │         - Modelo dinámico del Gemelo Digital (Tanque 0 a 3)    │
  │         - Lógica de control de bombeo, enclavamientos y alarmas│
  └────────────────────────────────────────────────────────────────┘
-<html>
-<body>
-<!--StartFragment--><h3><span>1.3. Esquema de Direccionamiento y Diccionario de Datos</span></h3><p><span>Se estableció una correspondencia unívoca entre las memorias industriales de CODESYS, los registros Modbus expuestos por el Arduino y los tópicos de publicación/suscripción en Ubidots:</span></p><div><div>
-Variable | Tipo de Dato | Rango | Registro Modbus TCP | Sentido de Datos | Tópico / Clave MQTT (Ubidots) | Función en el Sistema
--- | -- | -- | -- | -- | -- | --
-control_iot | BOOL | 0 ó 1 | Holding Register 40001 (bit 0) | Ubidots → Arduino → CODESYS | .../tanque-codesys/control_iot | Marcha/Parada remota del ciclo de llenado
-nivel_tanque | REAL / INT | 0.00 a 3.00 | Holding Register 40002 (Escalado × 100) | CODESYS → Arduino → Ubidots | .../tanque-codesys/nivel-de-agua-en-tanque | Variable de proceso calculada por el gemelo
-alarma | BOOL | 0 (Normal), 1 (Alarma) | Input Register 30001 | CODESYS → Arduino → Ubidots | .../tanque-codesys/alarma | Detección de sobrellenado (h ≥ 3.00) o fallo
-setpoint_nivel | INT | 0, 1, 2, 3 | Holding Register 40003 | Ubidots → Arduino → CODESYS | .../tanque-codesys/setpoint_nivel | Nivel objetivo de regulación
+1.3. Esquema de Direccionamiento y Diccionario de Datos
 
-</div></div><!--EndFragment-->
-</body>
-</html>
+Se estableció una correspondencia unívoca entre las memorias industriales de CODESYS, los registros Modbus expuestos por el Arduino y los tópicos de publicación/suscripción en Ubidots:
+<img width="846" height="646" alt="image" src="https://github.com/user-attachments/assets/f31cb61f-5514-44f5-a179-ea59cffdb59e" />
+
+2. Fase de Implementación
+
+2.1. Lógica de Control y Simulación en CODESYS
+En el entorno CODESYS se implementó un programa estructurado compuesto por dos bloques principales:
+
+1. Bloque de Simulación del Gemelo (FB_Tanque_Twin): Ejecuta la ecuación de diferencia en cada ciclo de PLC (T_task = 50 ms). Modela la inercia del fluido y la pérdida hidrostática por vaciado pasivo cuando las bombas virtuales están apagadas.
+
+2. Bloque de Control y Seguridad (PRG_ControlNivel):
+   - Evalúa la consigna remota (setpoint_nivel) y el permiso global (control_iot).
+   - Gobierna la habilitación de dos bombas simuladas: una bomba principal para régimen normal y una bomba de refuerzo si la diferencia entre consigna y nivel real supera 1.5 unidades.
+   - Implementa una histéresis de seguridad (±0.05) para evitar conmutaciones de alta frecuencia (chattering).
+   - Genera el bit de alarma si la variable de nivel alcanza el límite crítico superior (h ≥ 2.95), forzando el corte inmediato de las bombas mediante enclavamiento por software.
+
+<img width="1298" height="617" alt="image" src="https://github.com/user-attachments/assets/dbbc1dea-f227-4639-b483-bf389c57af50" />
+<img width="1312" height="658" alt="image" src="https://github.com/user-attachments/assets/1979810d-c432-4003-9bc8-5da86e3f6e19" />
+
+3.Nuevo HMI para hacer mejor las pruebas de funcionamiento con el gemelo digital
+<img width="1040" height="706" alt="image" src="https://github.com/user-attachments/assets/c481269d-8558-4837-bc71-7b96e3178651" />
+
+
+2.2. Gateway Edge (Firmware Arduino UNO R4 WiFi)
+El firmware del Arduino se diseñó para operar de manera asíncrona sin retardos bloqueantes (millis() scheduler), evitando interferencias entre la pila TCP de Modbus y el cliente MQTT:
+- Gestión Modbus TCP Server: Escucha en el puerto estándar 502. Dispone un arreglo uint16_t holdingRegisters[10] donde CODESYS escribe el nivel actual y lee los comandos de marcha y consigna.
+- Manejo del Cliente MQTT: Se conecta a la pasarela industrial.api.ubidots.com por el puerto 1883.
+  - Callback de Recepción: Al detectar un cambio en el widget de control en Ubidots, el método de escucha parsea la cadena recibida y actualiza directamente el registro Modbus correspondiente.
+
+<img width="1917" height="931" alt="image" src="https://github.com/user-attachments/assets/efad4a08-46b5-4d72-9a73-501cea4e5638" />
+
+2.3. Configuración del Dashboard HMI en Ubidots
+En la plataforma Ubidots se estructuró el panel centralizado denominado Control Tanque Agua, vinculado al dispositivo lógico tanque-codesys. Los componentes configurados son:
+
+┌───────────────────────────┬───────────────────────────────────┬───────────────────────────┐
+│ Llenado completo          │ Nivel de agua en Tanque           │ Line chart                │
+│                           │                                   │ 3.00 ──────────────┐      │
+│         ( ( ) )           │              ╭───╮                │                    │      │
+│         [ OFF ]           │             │ 0.00│               │ 1.50               │      │
+│                           │              ╰───╯                │                    │      │
+├───────────────────────────┤                                   │ 0.00 ──────────────┴───── │
+│ ESTADO DE ALARMA          │        (Radial Gauge 0 a 3)       │  00:00        12:00       │
+│        ( DONE )           │                                   │                           │
+│       [ Verde ]           │                                   │ (Histórico de Tendencia)  │
+└───────────────────────────┴───────────────────────────────────┴───────────────────────────┘
+Llenado completo (control_iot): Conmutador binario (Switch) que envía estados 0 y 1 para el control de marcha general del sistema.
+
+
+Nivel de agua en Tanque (nivel-de-agua-en-tanque): Indicador tipo manómetro radial (Radial Gauge) con escala de 0.00 a 3.00 unidades, configurado con resolución centesimal para reflejar el volumen exacto calculado por el gemelo.
+
+
+
+ESTADO DE ALARMA (alarma): Indicador luminoso booleano que reporta "DONE" en color verde cuando el sistema opera dentro de los límites nominales y conmuta a estado crítico ante alertas de rebase o falla.
+
+
+Line chart (Tendencia Temporal): Gráfica de series temporales que documenta la evolución dinámica de la variable h(t), mostrando la pendiente de llenado, los puntos de estabilización y el vaciado del tanque.
+
+<img width="1917" height="985" alt="image" src="https://github.com/user-attachments/assets/19150499-b635-4828-9a2d-6db3d1efb3f8" />
+
+3. Fase de Validación y Pruebas Operativas
+3.1. Protocolo de Pruebas y Resultados
+Para verificar la fidelidad del gemelo digital y la robustez del enlace de datos, se ejecutaron cuatro escenarios de prueba controlados:
+
+<img width="1001" height="592" alt="image" src="https://github.com/user-attachments/assets/2ea785f6-7dba-4d65-9c97-8e9facfcfde4" />
+
+3.2. Análisis de Rendimiento y Telemetría
+- Sincronismo Bidireccional: El retardo de transporte extremo a extremo (desde la acción del usuario en Ubidots hasta la actualización de la variable en CODESYS a través del Arduino) se mantuvo en un promedio de 310 ms, lo cual se sitúa holgadamente por debajo del umbral de estabilidad para procesos hidrostáticos lentos.
+- Fidelidad del Gemelo: La traza registrada en el widget Line chart demostró que el modelo matemático implementado en CODESYS responde fielmente a las órdenes de llenado escalonado, reflejando el incremento transitorio y los períodos de meseta correspondientes al nivel máximo operativo (3.00).
+
+
+Conclusión
+
+La integración entre la lógica en tiempo real de CODESYS y la capa cloud en Ubidots a través del nodo Arduino UNO R4 WiFi valida la factibilidad de desplegar gemelos digitales industriales mediante protocolos abiertos (MQTT y Modbus TCP) de bajo costo. Este esquema garantiza una observabilidad continua y un telemando bidireccional seguro, cumpliendo satisfactoriamente con los requisitos de la arquitectura propuesta.
+

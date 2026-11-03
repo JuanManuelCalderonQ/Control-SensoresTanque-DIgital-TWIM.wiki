@@ -1,29 +1,54 @@
+# Wiki Técnica: Gemelo Digital para Control y Monitoreo Remoto de Tanque de Agua
+
+Esta wiki documenta de forma exhaustiva las fases de diseño, implementación y validación experimental del Gemelo Digital (*Digital Twin*) desarrollado para la supervisión y control de nivel de un tanque de almacenamiento industrial. El sistema integra una arquitectura de convergencia IT/OT basada en CODESYS, un nodo Edge con Arduino UNO R4 WiFi y la plataforma IoT Ubidots.
+
+---
+
+# 1. Fase de Diseño del Gemelo Digital
+
+## 1.1. Arquitectura General del Sistema
+
+El gemelo digital implementa una arquitectura híbrida de convergencia IT/OT (*Information Technology / Operational Technology*), permitiendo la supervisión y el control en tiempo real entre el entorno de automatización industrial y una plataforma en la nube:
+
+### 1.2. Arquitectura de Integración IT/OT
+
+El flujo de datos se diseñó bajo una topología desacoplada en tres capas funcionales:
+
+```text
+ ┌────────────────────────────────────────────────────────────────┐
+ │                      CAPA IT / SUPERVISIÓN                     │
+ │      Plataforma Cloud: Ubidots (Dispositivo: tanque-codesys)   │
+ │         - Panel HMI: Control Tanque Agua                       │
+ │         - Protocolo: MQTT sobre TCP/IP                         │
+ └──────────────────────────────▲─────────────────────────────────┘
+                                │ JSON Telemetry / Subscriptions
+                                ▼
+ ┌────────────────────────────────────────────────────────────────┐
+ │                     CAPA EDGE / GATEWAY                        │
+ │           Microcontrolador: Arduino UNO R4 WiFi                │
+ │         - Cliente MQTT (PubSubClient)                          │
+ │         - Servidor Modbus TCP (Puerto 502)                     │
+ │         - Traducción de registros y buffers de memoria         │
+ └──────────────────────────────▲─────────────────────────────────┘
+                                │ Modbus TCP (Polled Registers)
+                                ▼
+ ┌────────────────────────────────────────────────────────────────┐
+ │                  CAPA OT / CONTROL Y SIMULACIÓN                │
+ │                     Entorno: CODESYS SoftPLC                   │
+ │         - Maestro Modbus TCP                                   │
+ │         - Modelo dinámico del Gemelo Digital (Tanque 0 a 3)    │
+ │         - Lógica de control de bombeo, enclavamientos y alarmas│
+ └────────────────────────────────────────────────────────────────┘
 <html>
 <body>
-<!--StartFragment--><html><head></head><body><h1><span>Wiki Técnica: Gemelo Digital para Control y Monitoreo Remoto de Tanque de Agua</span></h1><p><span>Esta documentación técnica sintetiza las fases de diseño, implementación y validación del gemelo digital desarrollado para el sistema de control de nivel de un tanque de almacenamiento.</span></p><div><hr></div><h2><span>1. Fase de Diseño del Gemelo Digital</span></h2><h3><span>1.1. Arquitectura General del Sistema</span></h3><p><span>El gemelo digital implementa una arquitectura híbrida de convergencia IT/OT (</span><em><span>Information Technology / Operational Technology</span></em><span>), permitiendo la supervisión y el control en tiempo real entre el entorno de automatización industrial y una plataforma en la nube:</span></p><p><strong><span>Diagrama de arquitectura:</span></strong></p><pre><code><span>             [ Plataforma Cloud IoT ]
-                      Ubidots
-                         ▲
-                         │
-              MQTT (Tópicos Pub/Sub vía Wi-Fi)
-                         │
-                         ▼
-                [ Nodo Edge / Gateway ]
-                  Arduino UNO R4 WiFi
-                         ▲
-                         │
-              Modbus TCP (Servidor / Red Local Wi-Fi)
-                         │
-                         ▼
-              [ Controlador / Modelo Virtual ]
-                 CODESYS PLC
-             (Lógica de Control + Gemelo Digital)</span></code></pre><ol start="1"><li><p><strong><span>Capa de Control Local y Gemelo Digital (OT - CODESYS):</span></strong><span> Modela el comportamiento dinámico del volumen de agua en el tanque (niveles discretos del 0 al 3), ejecuta los lazos lógicos de llenado, vaciado e interbloqueos de seguridad, y expone los datos como un dispositivo Modbus TCP.</span></p></li><li><p><strong><span>Capa de Enlace / Edge Gateway (Arduino UNO R4 WiFi):</span></strong><span> Funge como nodo concentrador que traduce bidireccionalmente los registros industriales de Modbus TCP a paquetes ligeros de telemetría IoT vía MQTT.</span></p></li><li><p><strong><span>Capa de Supervisión y Telemando (IT - Ubidots):</span></strong><span> Aloja la interfaz Hombre-Máquina (HMI) en la nube para la visualización remota de variables analógicas, estado de alarmas y envío de consignas de operación.</span></p></li></ol><h3><span>1.2. Mapeo de Variables y Protocolos de Comunicación</span></h3><p><span>Para asegurar la coherencia en el flujo de datos, se definió la siguiente tabla de intercambio de información entre las tres capas:</span></p>
-Variable | Tipo de Dato | Función | Mapeo Modbus TCP (CODESYS ↔ Arduino) | Tópico / Clave MQTT (Arduino ↔ Ubidots)
--- | -- | -- | -- | --
-control_iot | Booleano / Entero | Habilitación de llenado / Marcha | Registro Holding / Coil | control_iot (Switch ON/OFF)
-nivel_tanque | Numérico (0.0 a 3.0) | Nivel actual del tanque simulado | Registro Holding (Lectura) | nivel-de-agua-en-tanque (Radial Gauge)
-alarma | Booleano / String | Estado de seguridad / Sobrellenado | Registro Input / Holding | alarma (Indicador luminoso)
-nivel_setpoint | Numérico (0 a 3) | Consigna de nivel deseada | Registro Holding (Escritura) | setpoint_nivel (Slider remoto)
+<!--StartFragment--><h3><span>1.3. Esquema de Direccionamiento y Diccionario de Datos</span></h3><p><span>Se estableció una correspondencia unívoca entre las memorias industriales de CODESYS, los registros Modbus expuestos por el Arduino y los tópicos de publicación/suscripción en Ubidots:</span></p><div><div>
+Variable | Tipo de Dato | Rango | Registro Modbus TCP | Sentido de Datos | Tópico / Clave MQTT (Ubidots) | Función en el Sistema
+-- | -- | -- | -- | -- | -- | --
+control_iot | BOOL | 0 ó 1 | Holding Register 40001 (bit 0) | Ubidots → Arduino → CODESYS | .../tanque-codesys/control_iot | Marcha/Parada remota del ciclo de llenado
+nivel_tanque | REAL / INT | 0.00 a 3.00 | Holding Register 40002 (Escalado × 100) | CODESYS → Arduino → Ubidots | .../tanque-codesys/nivel-de-agua-en-tanque | Variable de proceso calculada por el gemelo
+alarma | BOOL | 0 (Normal), 1 (Alarma) | Input Register 30001 | CODESYS → Arduino → Ubidots | .../tanque-codesys/alarma | Detección de sobrellenado (h ≥ 3.00) o fallo
+setpoint_nivel | INT | 0, 1, 2, 3 | Holding Register 40003 | Ubidots → Arduino → CODESYS | .../tanque-codesys/setpoint_nivel | Nivel objetivo de regulación
 
-<h3><span>3.1. Evaluación del Comportamiento en Tiempo Real</span></h3><ul><li><p><strong><span>Sincronismo Bidireccional:</span></strong><span> Se verificó que las órdenes enviadas desde el botón </span><code><span>control_iot</span></code><span> en Ubidots son recibidas por el broker MQTT, transferidas a través de los registros del Arduino e interpretadas por la rutina de CODESYS con una latencia inferior a 500 ms.</span></p></li><li><p><strong><span>Integridad del Gemelo Digital:</span></strong><span> El gráfico de línea (</span><em><span>Line Chart</span></em><span>) confirmó que la rampa de llenado del modelo virtual se mantiene continua y sin pérdidas de paquetes, validando la fidelidad de la simulación frente al protocolo de comunicación de planta.</span></p></li></ul></body></html><!--EndFragment-->
+</div></div><!--EndFragment-->
 </body>
 </html>
